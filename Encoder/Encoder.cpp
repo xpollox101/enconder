@@ -18,6 +18,8 @@ typedef struct
 	char ScreenShotPath[50];
 }MAIN_INFO_ENV;
 
+static_assert(sizeof(MAIN_INFO_ENV) == 174, "MAIN_INFO_ENV must match the Main client layout");
+
 typedef struct 
 {
 
@@ -150,23 +152,101 @@ void EncoderText()
 
 	CloseHandle(file);
 }
-void EncoderEnviron()
+static bool ReadMainInfoString(const char* key, char* output, size_t outputSize)
+{
+	char value[256] = { 0 };
+	DWORD length = GetPrivateProfileStringA("MainInfo", key, "", value, sizeof(value), ".\\MainConnect.ini");
+
+	if (length == 0 || length >= outputSize)
+	{
+		return false;
+	}
+
+	memcpy(output, value, length + 1);
+	return true;
+}
+
+static bool NormalizeClientVersion(const char* input, char output[8])
+{
+	size_t length = strlen(input);
+
+	if (length == 7 && input[1] == '.' && input[4] == '.' &&
+		input[0] >= '0' && input[0] <= '9' &&
+		input[2] >= '0' && input[2] <= '9' &&
+		input[3] >= '0' && input[3] <= '9' &&
+		input[5] >= '0' && input[5] <= '9' &&
+		input[6] >= '0' && input[6] <= '9')
+	{
+		memcpy(output, input, 8);
+		return true;
+	}
+
+	if (length == 5 &&
+		input[0] >= '0' && input[0] <= '9' &&
+		input[1] >= '0' && input[1] <= '9' &&
+		input[2] >= '0' && input[2] <= '9' &&
+		input[3] >= '0' && input[3] <= '9' &&
+		input[4] >= '0' && input[4] <= '9')
+	{
+		sprintf_s(output, 8, "%c.%c%c.%c%c", input[0], input[1], input[2], input[3], input[4]);
+		return true;
+	}
+
+	return false;
+}
+
+static bool EncoderConfigError(const char* message)
+{
+	MessageBoxA(NULL, message, "MainConnect.ini", MB_OK | MB_ICONERROR);
+	return false;
+}
+
+bool EncoderEnviron()
 {
 	MAIN_INFO_ENV info;
 	wchar_t wFilename[MAX_PATH];
 	wchar_t WindowName[MAX_PATH];
+	char customerName[256] = { 0 };
+	char ipAddress[256] = { 0 };
+	char clientVersion[256] = { 0 };
+	char clientSerial[256] = { 0 };
+	char normalizedVersion[8] = { 0 };
 
 	memset(&info, 0, sizeof(info));
 
-	GetPrivateProfileString("MainInfo", "CustomerName", "", info.CustomerName, sizeof(info.CustomerName), ".\\MainConnect.ini");
+	if (!ReadMainInfoString("CustomerName", customerName, sizeof(info.CustomerName)))
+	{
+		return EncoderConfigError("MainInfo.CustomerName is required and must be at most 31 characters.");
+	}
 
-	GetPrivateProfileString("MainInfo", "IpAddress", "", info.IpAddress, sizeof(info.IpAddress), ".\\MainConnect.ini");
+	if (!ReadMainInfoString("IpAddress", ipAddress, sizeof(info.IpAddress)))
+	{
+		return EncoderConfigError("MainInfo.IpAddress is required and must be at most 31 characters.");
+	}
 
-	info.IpAddressPort = GetPrivateProfileInt("MainInfo", "IpAddressPort", 44405, ".\\MainConnect.ini");
+	int port = GetPrivateProfileIntA("MainInfo", "IpAddressPort", 0, ".\\MainConnect.ini");
 
-	GetPrivateProfileString("MainInfo", "ClientVersion", "", info.ClientVersion, sizeof(info.ClientVersion), ".\\MainConnect.ini");
+	if (port < 1 || port > 65535)
+	{
+		return EncoderConfigError("MainInfo.IpAddressPort must be between 1 and 65535.");
+	}
 
-	GetPrivateProfileString("MainInfo", "ClientSerial", "", info.ClientSerial, sizeof(info.ClientSerial), ".\\MainConnect.ini");
+	if (!ReadMainInfoString("ClientVersion", clientVersion, sizeof(clientVersion)) ||
+		!NormalizeClientVersion(clientVersion, normalizedVersion))
+	{
+		return EncoderConfigError("MainInfo.ClientVersion must be 1.04.05 format or five digits (10405).");
+	}
+
+	if (!ReadMainInfoString("ClientSerial", clientSerial, sizeof(clientSerial)) || strlen(clientSerial) != 16)
+	{
+		return EncoderConfigError("MainInfo.ClientSerial must contain exactly 16 characters.");
+	}
+
+	strcpy_s(info.CustomerName, customerName);
+	strcpy_s(info.IpAddress, ipAddress);
+	info.IpAddressPort = (WORD)port;
+	strcpy_s(info.ClientVersion, normalizedVersion);
+	strcpy_s(info.ClientSerial, clientSerial);
 
 	GetPrivateProfileString("MainInfo", "ScreenShotPath", "", info.ScreenShotPath, sizeof(info.ScreenShotPath), ".\\MainConnect.ini");
 
@@ -187,15 +267,17 @@ void EncoderEnviron()
 			CreateDirectory("Release", 0);
 			CreateDirectory("Release\\Data", 0);
 			CreateDirectory("Release\\Data\\Local", 0);
-			PackFileEncrypt("Release\\Data\\Local\\HuyBeoConnect.msil", (BYTE*)&info, 1, sizeof(MAIN_INFO_ENV), 0x5A18u, false);
+			PackFileEncrypt("Release\\Data\\Local\\HuyBeoConnect.msil", (BYTE*)&info, 1, sizeof(MAIN_INFO_ENV), 0x5A18u, false, true);
 		}
 		else
 		{
 			RemoveQuotes(tempPath);
 			tempPath += L"\\Data\\Local\\HuyBeoConnect.msil";
-			PackFileEncrypt(WStringToUTF8(tempPath), (BYTE*)&info, 1, sizeof(MAIN_INFO_ENV), 0x5A18u, false);
+			PackFileEncrypt(WStringToUTF8(tempPath), (BYTE*)&info, 1, sizeof(MAIN_INFO_ENV), 0x5A18u, false, true);
 		}
 	}
+
+	return true;
 }
 
 void SaveMainFileInfo(const MAIN_FILE_INFO& mainInfo, const std::string& filePath)
@@ -523,15 +605,17 @@ int _tmain(int argc, _TCHAR* argv[]) // OK
 	CreateDirectory(".\\Client_2\\Data", 0);
 	CreateDirectory(".\\Client_2\\Data\\Local", 0);
 
-	EncoderEnviron();
+	bool success = EncoderEnviron();
 
-	EncoderInformation();
-
-	EncoderText();
+	if (success)
+	{
+		EncoderInformation();
+		EncoderText();
+	}
 
 	ENCODE_END
 
 	CLEAR_END
 
-	return 0;
+	return (success ? 0 : 1);
 }

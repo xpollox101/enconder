@@ -37,4 +37,18 @@ Other notes:
 AppWizard uses "TODO:" comments to indicate parts of the source code you
 should add to or customize.
 
+Main connection configuration:
+
+The Encoder reads MainConnect.ini from its working directory and writes
+Data\Local\HuyBeoConnect.msil to the export directory. The [MainInfo] section
+must contain CustomerName, IpAddress, IpAddressPort, ClientVersion, and
+ClientSerial. IpAddressPort must be between 1 and 65535. ClientVersion may be
+entered as a dotted version such as 1.04.05 or as its five digits 10405; the
+Encoder writes the dotted form expected by the Main. ClientSerial must contain
+exactly 16 characters.
+
+ClientVersion and ClientSerial must match ServerVersion and ServerSerial in
+the GameServer configuration. IpAddress and IpAddressPort must point to the
+ConnectServer, not the GameServer port.
+
 /////////////////////////////////////////////////////////////////////////////
